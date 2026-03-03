@@ -20,7 +20,37 @@ validate_name() {
 # Check profile exists
 require_profile() {
   local name="$1"
+  validate_name "$name"
   [[ -d "$PROFILES_DIR/$name" ]] || die "profile '$name' does not exist (run: codez create $name)"
+}
+
+load_env_file() {
+  local envfile="$1"
+  local line key value
+
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%$'\r'}"
+
+    # Skip blank lines and comments.
+    [[ "$line" =~ ^[[:space:]]*$ ]] && continue
+    [[ "$line" =~ ^[[:space:]]*# ]] && continue
+
+    if [[ "$line" =~ ^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]]; then
+      key="${BASH_REMATCH[1]}"
+      value="${BASH_REMATCH[2]}"
+
+      # Trim one level of matching surrounding quotes.
+      if [[ "$value" =~ ^\"(.*)\"$ ]]; then
+        value="${BASH_REMATCH[1]}"
+      elif [[ "$value" =~ ^\'(.*)\'$ ]]; then
+        value="${BASH_REMATCH[1]}"
+      fi
+
+      export "$key=$value"
+    else
+      warn "ignoring invalid env line in $envfile: $line"
+    fi
+  done < "$envfile"
 }
 
 profile_dir() { echo "$PROFILES_DIR/$1"; }
@@ -62,10 +92,7 @@ cmd_launch() {
   local envfile
   envfile="$(profile_env "$name")"
   if [[ -f "$envfile" ]]; then
-    set -a
-    # shellcheck disable=SC1090
-    source "$envfile"
-    set +a
+    load_env_file "$envfile"
   fi
 
   export XDG_CONFIG_HOME="$pdir/config"
@@ -345,7 +372,7 @@ cmd_delete() {
     return 1
   fi
 
-  rm -rf "$pdir"
+  rm -rf -- "$pdir"
   echo "Profile '$name' deleted."
 }
 
